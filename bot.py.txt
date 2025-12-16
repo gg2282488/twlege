@@ -1,0 +1,87 @@
+import logging
+from aiogram import Bot, Dispatcher, types
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.utils import executor
+
+TOKEN = "8419497232:AAEGaPASvqu7h6Ck_PXI2q9yO545JdYb4CI
+ADMIN_CHAT_ID = -1003673533332  # чат админов
+
+logging.basicConfig(level=logging.INFO)
+
+bot = Bot(TOKEN)
+dp = Dispatcher(bot)
+
+# ===== START =====
+@dp.message_handler(commands=["start"])
+async def start(msg: types.Message):
+    await msg.answer(
+        "📝 Анкета на сервер\n\n"
+        "Отправь одним сообщением:\n"
+        "Ник:\nВозраст:\nПочему хочешь играть:"
+    )
+
+# ===== АНКЕТА =====
+@dp.message_handler()
+async def form(msg: types.Message):
+    kb = InlineKeyboardMarkup()
+    kb.add(
+        InlineKeyboardButton("✅ Принять", callback_data=f"accept:{msg.from_user.id}:{msg.text.splitlines()[0]}"),
+        InlineKeyboardButton("❌ Отклонить", callback_data=f"deny:{msg.from_user.id}")
+    )
+
+    text = (
+        f"📨 Новая анкета\n\n"
+        f"👤 @{msg.from_user.username}\n"
+        f"🆔 {msg.from_user.id}\n\n"
+        f"{msg.text}"
+    )
+
+    await bot.send_message(ADMIN_CHAT_ID, text, reply_markup=kb)
+    await msg.answer("✅ Анкета отправлена")
+
+# ===== ПРИНЯТ =====
+@dp.callback_query_handler(lambda c: c.data.startswith("accept"))
+async def accept(call: types.CallbackQuery):
+    _, user_id, nick = call.data.split(":", 2)
+
+    # whitelist
+    with open("whitelist.txt", "a", encoding="utf-8") as f:
+        f.write(nick + "\n")
+
+    # сообщение игроку
+    await bot.send_message(
+        user_id,
+        "🎉 Поздравляем!\nТы принят на Minecraft сервер!"
+    )
+
+    # рассылка по группам
+    with open("groups.txt", "r", encoding="utf-8") as f:
+        groups = f.read().splitlines()
+
+    for group in groups:
+        try:
+            await bot.send_message(
+                group,
+                f"✅ Новый игрок принят!\n👤 Ник: {nick}"
+            )
+        except:
+            pass
+
+    await call.message.edit_text(call.message.text + "\n\n✅ ПРИНЯТ")
+    await call.answer("Игрок принят")
+
+# ===== ОТКЛОНЁН =====
+@dp.callback_query_handler(lambda c: c.data.startswith("deny"))
+async def deny(call: types.CallbackQuery):
+    user_id = call.data.split(":")[1]
+
+    await bot.send_message(
+        user_id,
+        "❌ К сожалению, анкета отклонена."
+    )
+
+    await call.message.edit_text(call.message.text + "\n\n❌ ОТКЛОНЁН")
+    await call.answer("Отклонён")
+
+if __name__ == "__main__":
+    executor.start_polling(dp)
